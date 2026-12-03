@@ -61,7 +61,7 @@ function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShade
 const pg=gl.createProgram();gl.attachShader(pg,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pg,sh(gl.FRAGMENT_SHADER,FS));
 ['h','c','r'].forEach((n,i)=>gl.bindAttribLocation(pg,i,n));gl.linkProgram(pg);gl.useProgram(pg);if(!gl.getProgramParameter(pg,gl.LINK_STATUS))setTimeout(()=>msg('SHADER: '+(gl.getProgramInfoLog(pg)||'').slice(0,80)),600);
 const U={};['t','g','A','S','kk','H','L','T','lg'].forEach(n=>U[n]=gl.getUniformLocation(pg,n));
-const buf=gl.createBuffer();let N=38000,cnt=0,PS=3,asp=1,img=demo();
+const buf=gl.createBuffer();let N=90000,cnt=0,PS=3,asp=1,img=demo();
 const LOOKS=[[1,1,1,0],[1.1,.45,.2,.85],[.5,.8,1.2,.85],[1,1,1,1],[1.1,.3,1.3,.8],[1.2,.85,.35,.85]];let look=0;
 function demo(){const c=document.createElement('canvas');c.width=420;c.height=600;const x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,420,600);
 const pal=['#ff5a2d','#ff8a4a','#ffd0b0','#f06aa0','#c8d8ff','#ffffff','#e8603c'];x.globalAlpha=.6;
@@ -82,14 +82,27 @@ for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){const k=(j*cols+i)*4,R=d[k]/255,G
 a.set([((i+Math.random())/cols-.5)*wW,(.5-(j+Math.random())/rows)*wH,(y-.5)*.4+(Math.random()-.5)*.03,R,G,B,Math.random(),Math.random(),Math.random()],m);m+=9}
 cnt=m/9;gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,a.subarray(0,m),gl.STATIC_DRAW);
 [[0,0],[1,12],[2,24]].forEach(([i,o])=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,o)});
-PS=Math.max(2.2,(wW/cols)/(2*asp)*cv.width*2.4);
+PS=Math.max(1.5,(wW/cols)/(2*asp)*cv.width*2.1);
 let s='<div style="color:var(--dim)">SAMPLE</div>';for(let q=0;q<4;q++){let t=0,p;do{p=((Math.random()*cnt)|0)*9;t++}while(t<30&&(a[p+3]+a[p+4]+a[p+5])<.9);
 const hx='#'+[3,4,5].map(z=>Math.round(a[p+z]*255).toString(16).padStart(2,'0')).join('').toUpperCase();s+=`<div>${hx}<i style="background:${hx}"></i></div>`}$('sw').innerHTML=s}
 let kt=-99,hx=.5,hy=.5,tx=.5,ty=.5,g=0,tg=0,spd=0,fr=0,down=0,camOn=0,lost=99,box=null,mA=1,qc=0,acc=0,lastT=performance.now(),t0=lastT;
 const fe=Array(60).fill(0),lu=Array(60).fill(0),sp=Array(60).fill(0),fb=[0,0,0,0,0];
 const vid=$('v'),pc=document.createElement('canvas');pc.width=64;pc.height=48;const px=pc.getContext('2d',{willReadFrequently:true}),pv=new Uint8Array(3072),ac=new Float32Array(3072);
-async function cam(){try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:320,height:240},audio:false});vid.srcObject=s;await vid.play();camOn=1;$('cm').textContent='CAM 01 · RAW';$('iI').textContent='WEBCAM · HAND';msg('Muovi la mano davanti alla camera')}catch(e){msg('CAMERA BLOCCATA ('+(e&&e.name||'?')+'): usa il tocco o apri il file')}}
-function track(){px.drawImage(vid,0,0,64,48);const d=px.getImageData(0,0,64,48).data;let n=0,sx=0,sy=0,x0=64,x1=0,y0=48,y1=0,top=[48,48,48,48,48];
+async function cam(){try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:320,height:240},audio:false});vid.srcObject=s;await vid.play();camOn=1;$('cm').textContent='CAM 01 · RAW';$('iI').textContent='WEBCAM · HAND';msg('Tieni ferma la testa 3 secondi, poi muovi la mano')}catch(e){msg('CAMERA BLOCCATA ('+(e&&e.name||'?')+'): usa il tocco o apri il file')}}
+const sk=new Float32Array(3072),mv=new Float32Array(3072);let pcx=.5,pcy=.5;
+function track(){px.drawImage(vid,0,0,64,48);const d=px.getImageData(0,0,64,48).data,M=new Uint8Array(3072),bx=box&&lost<30?box:null;
+for(let i=0,j=0;i<d.length;i+=4,j++){const r=d[i],gg=d[i+1],b=d[i+2],Y=.299*r+.587*gg+.114*b,cr=(r-Y)*.713+128,cb=(b-Y)*.564+128,m=Math.abs(Y-pv[j])>12?1:0,X=63-j%64,Yy=j>>6;pv[j]=Y;ac[j]=ac[j]*.8+m;mv[j]=mv[j]*.97+m*.03;
+const s=cr>135&&cr<172&&cb>85&&cb<127&&Y>45&&Y<235,inb=bx&&X>=bx[0]-6&&X<=bx[2]+6&&Yy>=bx[1]-6&&Yy<=bx[3]+6;sk[j]=sk[j]*(inb?.9:.985)+(s?.015:0);
+if(s&&!(sk[j]>.5&&mv[j]<.12)&&(ac[j]>.35||inb))M[j]=1}
+let B=null;const seen=new Uint8Array(3072);
+for(let j0=0;j0<3072;j0++){if(!M[j0]||seen[j0])continue;const q=[j0];seen[j0]=1;let n=0,sx=0,sy=0,mo=0,x0=64,x1=0,y0=48,y1=0;
+for(let h=0;h<q.length;h++){const j=q[h],x=j%64,y=j>>6,X=63-x;n++;sx+=X;sy+=y;mo+=ac[j];if(X<x0)x0=X;if(X>x1)x1=X;if(y<y0)y0=y;if(y>y1)y1=y;
+[x>0?j-1:-1,x<63?j+1:-1,y>0?j-64:-1,y<47?j+64:-1].forEach(k=>{if(k>=0&&M[k]&&!seen[k]){seen[k]=1;q.push(k)}})}
+if(n<14||n>1100)continue;const cx=sx/n/64,cy=sy/n/48,sc=mo+(lost<30&&Math.hypot(cx-pcx,cy-pcy)<.22?250:0);if(!B||sc>B.sc)B={sc,n,cx,cy,q,x0,x1,y0,y1}}
+if(B&&B.sc>6){tx=pcx=B.cx;ty=pcy=B.cy;mA=Math.max(mA*.995,B.n);tg=Math.min(1,Math.max(0,(1-B.n/mA-.2)/.45));box=[B.x0,B.y0,B.x1,B.y1];lost=0;
+const bw=(B.x1-B.x0)/5||1,top=[48,48,48,48,48];B.q.forEach(j=>{const k=Math.min(4,Math.max(0,((63-j%64-B.x0)/bw)|0));if((j>>6)<top[k])top[k]=j>>6});
+for(let k=0;k<5;k++)fb[k]=top[k]>47?0:Math.min(1,(B.y1-top[k])/Math.max(1,B.y1-B.y0))}else if(++lost>90){tg=0;box=null}}
+function trackOld(){px.drawImage(vid,0,0,64,48);const d=px.getImageData(0,0,64,48).data;let n=0,sx=0,sy=0,x0=64,x1=0,y0=48,y1=0,top=[48,48,48,48,48];
 for(let i=0,j=0;i<d.length;i+=4,j++){const r=d[i],gg=d[i+1],b=d[i+2],Y=.299*r+.587*gg+.114*b,cr=(r-Y)*.713+128,cb=(b-Y)*.564+128;
 ac[j]=ac[j]*.93+(Math.abs(Y-pv[j])>14?1:0);pv[j]=Y;
 if(ac[j]>.4&&cr>134&&cr<178&&cb>80&&cb<130&&Y>40){const X=63-j%64,Yy=j>>6;n++;sx+=X;sy+=Yy;if(X<x0)x0=X;if(X>x1)x1=X;if(Yy<y0)y0=Yy;if(Yy>y1)y1=Yy}}
