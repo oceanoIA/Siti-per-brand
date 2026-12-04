@@ -5,24 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sabbia 3D con le mani</title>
 <style>
-:root{--bg:#000;--fg:#f3efe8;--btn:rgba(255,255,255,.14);--bd:rgba(255,255,255,.3);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#000;--fg:#f3efe8}}
-:root[data-theme="dark"]{--bg:#000;--fg:#f3efe8}
-html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
-body{display:flex;flex-direction:column}
-canvas{flex:1;min-height:0;width:100%;object-fit:contain;touch-action:none;display:block}
-#hud{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:12px;font-size:.75rem;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
-#v{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:10px;width:84px;height:63px;object-fit:cover;transform:scaleX(-1);border-radius:8px;border:1px solid var(--bd);opacity:.7;display:none}
-#bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:10px 10px calc(env(safe-area-inset-bottom,0px) + 10px)}
-button,label.b{background:var(--btn);color:var(--fg);border:1px solid var(--bd);border-radius:999px;padding:10px 16px;font-size:.9rem;font-weight:600}
-#st{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 70px);left:0;right:0;text-align:center;font-size:.8rem;opacity:.75;padding:0 16px}
+html,body{height:100%;margin:0;background:#000;color:#f3efe8;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#hud{position:fixed;top:12px;left:16px;font-size:.75rem;letter-spacing:.16em;text-transform:uppercase;opacity:.8}
+#pvbox{position:fixed;top:12px;right:12px;width:clamp(190px,24vw,360px);aspect-ratio:4/3;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,.3);background:#050505;display:none}
+#v{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1);opacity:.55}
+#pv{position:absolute;inset:0;width:100%;height:100%}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:center;padding:10px 10px calc(env(safe-area-inset-bottom,0px) + 14px)}
+#st{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 70px);text-align:center;font-size:.8rem;opacity:.75;padding:0 16px}
+button,label.b{background:rgba(255,255,255,.14);color:#f3efe8;border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:10px 16px;font-size:.9rem;font-weight:600;cursor:pointer}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud">Sabbia 3D</div>
-<video id="v" playsinline muted></video>
-<div id="st">Muovi la mano (o il dito) per spingere e illuminare la sabbia</div>
+<div id="pvbox"><video id="v" playsinline muted></video><canvas id="pv" width="320" height="240"></canvas></div>
+<div id="st">Premi “Attiva mani”, poi muovi la mano davanti alla fotocamera</div>
 <div id="bar">
   <button id="cam">Attiva mani</button>
   <button id="burst">Esplodi</button>
@@ -30,22 +28,42 @@ button,label.b{background:var(--btn);color:var(--fg);border:1px solid var(--bd);
 </div>
 <script>
 (function(){
-  var W=360,H=640,SW=140,SH=249,ASP=H/W,MAXN=12000;
-  var cv=document.getElementById('c');cv.width=W;cv.height=H;
-  var ctx=cv.getContext('2d');var img=ctx.createImageData(W,H);
-  var d8=img.data,d32=new Uint32Array(d8.buffer);
+  var MA=18000,MS=9000,SW=140,SH=249,W,H,ASP,UN,N=MA,ang=0;
+  var cv=document.getElementById('c'),ctx=cv.getContext('2d'),img,d8,d32;
   var sc=document.createElement('canvas');sc.width=SW;sc.height=SH;
   var sctx=sc.getContext('2d',{willReadFrequently:true});
-  var N=0,hx,hy,hz,x,y,z,vx,vy,vz,cr,cg,cb;
-  var ptr={x:0,y:0,on:false,src:''},ang=0,tgt=0,lastCam=0;
+  var T=MA+MS,hx=new Float32Array(T),hy=new Float32Array(T),hz=new Float32Array(T),
+      x=new Float32Array(T),y=new Float32Array(T),z=new Float32Array(T),
+      vx=new Float32Array(T),vy=new Float32Array(T),vz=new Float32Array(T),
+      cr=new Float32Array(T),cg=new Float32Array(T),cb=new Float32Array(T),sz=new Uint8Array(T);
+  var hands=[],ptr={x:0,y:0,on:false},hl=null,lastVT=-1,pinched=[],st=document.getElementById('st');
+  var video=document.getElementById('v'),pvbox=document.getElementById('pvbox'),
+      pv=document.getElementById('pv').getContext('2d');
+  var CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+  var TIPS=[4,8,12,16,20];
 
+  function setSize(){
+    var s=Math.min(1,1280/Math.max(innerWidth,innerHeight));
+    W=Math.max(320,Math.round(innerWidth*s));H=Math.max(240,Math.round(innerHeight*s));
+    cv.width=W;cv.height=H;img=ctx.createImageData(W,H);d8=img.data;d32=new Uint32Array(d8.buffer);
+    ASP=W/H;UN=H/2;ambient();
+  }
+  function ambient(){
+    var pal=[[255,120,160],[255,170,90],[255,225,200],[255,255,255],[200,120,255]];
+    for(var i=0;i<MA;i++){
+      hx[i]=x[i]=(Math.random()*2-1)*ASP*1.3;hy[i]=y[i]=(Math.random()*2-1)*1.05;hz[i]=z[i]=(Math.random()-0.5)*1.4;
+      vx[i]=vy[i]=vz[i]=0;
+      var c=pal[(Math.random()*5)|0],b=0.2+Math.random()*0.5;
+      cr[i]=c[0]*b;cg[i]=c[1]*b;cb[i]=c[2]*b;
+      var r=Math.random();sz[i]=r<0.6?1:(r<0.9?2:3);
+    }
+  }
   function art(){
     sctx.globalCompositeOperation='source-over';sctx.fillStyle='#000';sctx.fillRect(0,0,SW,SH);
     sctx.globalCompositeOperation='lighter';
     for(var k=0;k<18;k++){
-      var a=k*2.399,rr=Math.sqrt(k/18);
-      var cx=SW/2+Math.cos(a)*rr*SW*0.3,cy=SH/2+Math.sin(a)*rr*SH*0.34;
-      var rad=SW*(0.2+0.12*((k*7)%5)/5),hue=(350+k*9)%360;
+      var a=k*2.399,rr=Math.sqrt(k/18),cx=SW/2+Math.cos(a)*rr*SW*0.3,cy=SH/2+Math.sin(a)*rr*SH*0.34;
+      var rad=SW*(0.2+0.12*((k*7)%5)/5),hue=(345+k*3.5)%360;
       var g=sctx.createRadialGradient(cx,cy,0,cx,cy,rad);
       g.addColorStop(0,'hsla('+hue+',85%,62%,.9)');g.addColorStop(1,'hsla('+hue+',85%,50%,0)');
       sctx.fillStyle=g;sctx.fillRect(0,0,SW,SH);
@@ -54,115 +72,131 @@ button,label.b{background:var(--btn);color:var(--fg);border:1px solid var(--bd);
   }
   function build(){
     var d=sctx.getImageData(0,0,SW,SH).data,idx=[];
-    for(var i=0;i<SW*SH;i++){
-      var l=(0.3*d[i*4]+0.59*d[i*4+1]+0.11*d[i*4+2])/255;
-      if(l>0.1)idx.push(i);
-    }
-    var p=Math.min(1,MAXN/idx.length);
-    hx=new Float32Array(MAXN);hy=new Float32Array(MAXN);hz=new Float32Array(MAXN);
-    x=new Float32Array(MAXN);y=new Float32Array(MAXN);z=new Float32Array(MAXN);
-    vx=new Float32Array(MAXN);vy=new Float32Array(MAXN);vz=new Float32Array(MAXN);
-    cr=new Float32Array(MAXN);cg=new Float32Array(MAXN);cb=new Float32Array(MAXN);
-    N=0;
-    for(var k=0;k<idx.length&&N<MAXN;k++){
+    for(var i=0;i<SW*SH;i++){if((0.3*d[i*4]+0.59*d[i*4+1]+0.11*d[i*4+2])/255>0.1)idx.push(i);}
+    var p=Math.min(1,MS/idx.length);N=MA;
+    for(var k=0;k<idx.length&&N<T;k++){
       if(Math.random()>p)continue;
-      var i2=idx[k],px=i2%SW,py=(i2/SW)|0,l2=(0.3*d[i2*4]+0.59*d[i2*4+1]+0.11*d[i2*4+2])/255;
-      hx[N]=(px/SW-0.5)*2;hy[N]=(py/SH-0.5)*2*ASP;hz[N]=(l2-0.5)*0.9+(Math.random()-0.5)*0.1;
-      x[N]=hx[N];y[N]=hy[N];z[N]=hz[N];
-      cr[N]=d[i2*4];cg[N]=d[i2*4+1];cb[N]=d[i2*4+2];N++;
+      var q=idx[k],px=q%SW,py=(q/SW)|0,l=(0.3*d[q*4]+0.59*d[q*4+1]+0.11*d[q*4+2])/255;
+      hx[N]=(px/SW-0.5)*1.7*SW/SH;hy[N]=(py/SH-0.5)*1.7;hz[N]=(l-0.5)*0.9+(Math.random()-0.5)*0.1;
+      x[N]=hx[N];y[N]=hy[N];z[N]=hz[N];vx[N]=vy[N]=vz[N]=0;
+      cr[N]=d[q*4];cg[N]=d[q*4+1];cb[N]=d[q*4+2];sz[N]=Math.random()<0.7?1:2;N++;
     }
     burst(0.5);
   }
-  function burst(b){
-    for(var i=0;i<N;i++){vx[i]+=(Math.random()-0.5)*b;vy[i]+=(Math.random()-0.5)*b;vz[i]+=(Math.random()-0.5)*b*1.5;}
+  function burst(b){for(var i=0;i<N;i++){vx[i]+=(Math.random()-0.5)*b;vy[i]+=(Math.random()-0.5)*b;vz[i]+=(Math.random()-0.5)*b*1.5;}}
+
+  function dist(a,b){var dx=a.x-b.x,dy=a.y-b.y;return Math.sqrt(dx*dx+dy*dy);}
+  function detect(now){
+    if(!hl||video.readyState<2||video.currentTime===lastVT)return;
+    lastVT=video.currentTime;
+    var res=hl.detectForVideo(video,now),L=res.landmarks||[],old=hands;hands=[];
+    for(var h=0;h<L.length;h++){
+      var P=L[h].map(function(p,i){
+        var nx=(0.5-p.x)*2*ASP,ny=(p.y-0.5)*2,o=old[h]&&old[h][i];
+        if(o){nx=o.x+(nx-o.x)*0.6;ny=o.y+(ny-o.y)*0.6;}
+        return {x:nx,y:ny,u:1-p.x,v:p.y};
+      });
+      hands.push(P);
+      var pin=dist(P[4],P[8])/(dist(P[0],P[9])+1e-6)<0.28;
+      if(pin&&!pinched[h])burst(0.3);
+      pinched[h]=pin;
+    }
+    drawPV();
+  }
+  function drawPV(){
+    pv.clearRect(0,0,320,240);
+    hands.forEach(function(P){
+      pv.strokeStyle='#1de9b6';pv.lineWidth=2;pv.beginPath();
+      CONN.forEach(function(c){pv.moveTo(P[c[0]].u*320,P[c[0]].v*240);pv.lineTo(P[c[1]].u*320,P[c[1]].v*240);});
+      pv.stroke();
+      P.forEach(function(p,i){
+        pv.fillStyle=TIPS.indexOf(i)>=0?'#ffd23f':'#1de9b6';
+        pv.beginPath();pv.arc(p.u*320,p.v*240,TIPS.indexOf(i)>=0?4:2.5,0,7);pv.fill();
+      });
+    });
   }
 
   function frame(t){
-    var now=performance.now();
-    if(ptr.src==='cam'&&now-lastCam>400){ptr.on=false;ptr.src='';}
-    tgt=ptr.on?ptr.x*0.9:Math.sin(t*0.0004)*0.3;
+    detect(performance.now());
+    var pts=[];
+    hands.forEach(function(P){
+      pts.push({x:P[9].x,y:P[9].y,r2:0.09});
+      TIPS.forEach(function(k){pts.push({x:P[k].x,y:P[k].y,r2:0.026});});
+    });
+    var hand=hands.length>0;
+    if(!hand&&ptr.on)pts.push({x:ptr.x,y:ptr.y,r2:0.09});
+    var tgt=hand?hands[0][9].x/ASP*0.9:(ptr.on?ptr.x/ASP*0.9:Math.sin(t*0.0004)*0.3);
     ang+=(tgt-ang)*0.08;
-    var ca=Math.cos(ang),sa=Math.sin(ang);
+    var ca=Math.cos(ang),sa=Math.sin(ang),np=pts.length,base=np?0.45:1;
     d32.fill(0xFF000000);
     for(var i=0;i<N;i++){
-      vx[i]=vx[i]*0.9+(hx[i]-x[i])*0.02;
-      vy[i]=vy[i]*0.9+(hy[i]-y[i])*0.02;
-      vz[i]=vz[i]*0.9+(hz[i]-z[i])*0.02;
-      var xr=x[i]*ca+z[i]*sa,zr=-x[i]*sa+z[i]*ca,m=1;
-      if(ptr.on){
-        var dx=xr-ptr.x,dy=y[i]-ptr.y,d2=dx*dx+dy*dy;
-        m=0.4+1.8*Math.exp(-d2*7);
-        if(d2<0.12){var dd=Math.sqrt(d2)+0.02,f=(0.12-d2)*0.35/dd;vx[i]+=dx*f;vy[i]+=dy*f;vz[i]+=(Math.random()-0.5)*0.02;}
+      if(i<MA){vx[i]+=(Math.random()-0.5)*0.0007;vy[i]+=(Math.random()-0.5)*0.0007;}
+      vx[i]=vx[i]*0.9+(hx[i]-x[i])*0.02;vy[i]=vy[i]*0.9+(hy[i]-y[i])*0.02;vz[i]=vz[i]*0.9+(hz[i]-z[i])*0.02;
+      var xr=x[i]*ca+z[i]*sa,zr=-x[i]*sa+z[i]*ca,m=base;
+      for(var p=0;p<np;p++){
+        var P=pts[p],dx=xr-P.x,dy=y[i]-P.y,d2=dx*dx+dy*dy;
+        if(d2<0.3){
+          var w=1-d2/0.3;m+=w*w*0.9;
+          if(d2<P.r2){var dd=Math.sqrt(d2)+0.02,f=(P.r2-d2)*0.4/dd;vx[i]+=dx*f;vy[i]+=dy*f;vz[i]+=(Math.random()-0.5)*0.02;}
+        }
       }
+      if(m>2.5)m=2.5;
       x[i]+=vx[i];y[i]+=vy[i];z[i]+=vz[i];
-      var s=1/(1-zr*0.35),sx=(W/2+xr*s*W/2)|0,sy=(H/2+y[i]*s*W/2)|0;
-      if(sx<0||sx>=W-1||sy<0||sy>=H)continue;
-      var j=(sy*W+sx)*4,k=m*s*0.75;
-      d8[j]+=cr[i]*k;d8[j+1]+=cg[i]*k;d8[j+2]+=cb[i]*k;
-      d8[j+4]+=cr[i]*k*0.5;d8[j+5]+=cg[i]*k*0.5;d8[j+6]+=cb[i]*k*0.5;
+      var s=1/(1-zr*0.35),sx=(W/2+xr*s*UN)|0,sy=(H/2+y[i]*s*UN)|0,n=sz[i],k=m*s*(n===1?0.9:0.6);
+      if(sx<0||sy<0||sx>=W-n||sy>=H-n)continue;
+      for(var b=0;b<n;b++)for(var a=0;a<n;a++){
+        var j=((sy+b)*W+sx+a)*4;d8[j]+=cr[i]*k;d8[j+1]+=cg[i]*k;d8[j+2]+=cb[i]*k;
+      }
     }
     ctx.putImageData(img,0,0);
+    if(hand){
+      ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=1.2;
+      pts.forEach(function(P,idx){ctx.beginPath();ctx.arc(W/2+P.x*UN,H/2+P.y*UN,idx%6===0?16:7,0,7);ctx.stroke();});
+    }
     requestAnimationFrame(frame);
   }
 
-  function setPtr(e,src){
-    var r=cv.getBoundingClientRect(),cw=r.width,ch=r.height,sc2=Math.min(cw/W,ch/H);
-    var ox=r.left+(cw-W*sc2)/2,oy=r.top+(ch-H*sc2)/2;
-    var nx=(e.clientX-ox)/(W*sc2),ny=(e.clientY-oy)/(H*sc2);
-    ptr.x=(nx-0.5)*2;ptr.y=(ny-0.5)*2*ASP;ptr.on=true;ptr.src=src;
-  }
-  cv.addEventListener('pointerdown',function(e){if(ptr.src!=='cam')setPtr(e,'touch');});
-  cv.addEventListener('pointermove',function(e){if(ptr.src!=='cam')setPtr(e,'touch');});
-  cv.addEventListener('pointerup',function(){if(ptr.src==='touch'){ptr.on=false;ptr.src='';}});
-  cv.addEventListener('pointerleave',function(){if(ptr.src==='touch'){ptr.on=false;ptr.src='';}});
+  function setPtr(e){ptr.x=(e.clientX/innerWidth-0.5)*2*ASP;ptr.y=(e.clientY/innerHeight-0.5)*2;ptr.on=true;}
+  cv.addEventListener('pointerdown',setPtr);cv.addEventListener('pointermove',setPtr);
+  cv.addEventListener('pointerup',function(){ptr.on=false;});cv.addEventListener('pointerleave',function(){ptr.on=false;});
   document.getElementById('burst').addEventListener('click',function(){burst(0.25);});
+  addEventListener('resize',setSize);
 
   document.getElementById('file').addEventListener('change',function(e){
     var f=e.target.files&&e.target.files[0];if(!f)return;
     var im=new Image();
     im.onload=function(){
-      var sr=Math.max(SW/im.width,SH/im.height),w=im.width*sr,h=im.height*sr;
+      var r=Math.max(SW/im.width,SH/im.height),w=im.width*r,h=im.height*r;
       sctx.globalCompositeOperation='source-over';sctx.fillStyle='#000';sctx.fillRect(0,0,SW,SH);
       sctx.drawImage(im,(SW-w)/2,(SH-h)/2,w,h);build();URL.revokeObjectURL(im.src);
     };
     im.src=URL.createObjectURL(f);
   });
 
-  var video=document.getElementById('v'),st=document.getElementById('st');
-  var AW=80,AH=60,ac=document.createElement('canvas');ac.width=AW;ac.height=AH;
-  var actx=ac.getContext('2d',{willReadFrequently:true}),prev=null,coolB=0,running=false;
-  function analyze(){
-    if(!running)return;
+  document.getElementById('cam').addEventListener('click',async function(){
+    var btn=this;
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){st.textContent="Fotocamera non disponibile: serve una pagina https.";return;}
+    st.textContent="Avvio fotocamera…";
     try{
-      actx.save();actx.scale(-1,1);actx.drawImage(video,-AW,0,AW,AH);actx.restore();
-      var dt=actx.getImageData(0,0,AW,AH).data,cur=new Uint8Array(AW*AH);
-      for(var i=0;i<AW*AH;i++)cur[i]=(dt[i*4]+dt[i*4+1]+dt[i*4+2])/3;
-      if(prev){
-        var n=0,sx=0,sy=0;
-        for(var j=0;j<AW*AH;j++){if(Math.abs(cur[j]-prev[j])>28){n++;sx+=j%AW;sy+=(j/AW)|0;}}
-        var now=performance.now();
-        if(n>25){
-          var nx=sx/n/AW,ny=sy/n/AH,r=cv.getBoundingClientRect();
-          var tx=(nx-0.5)*2,ty=(ny-0.5)*2*ASP;
-          ptr.x=ptr.on?ptr.x+(tx-ptr.x)*0.5:tx;ptr.y=ptr.on?ptr.y+(ty-ptr.y)*0.5:ty;
-          ptr.on=true;ptr.src='cam';lastCam=now;
-          if(n/(AW*AH)>0.22&&now>coolB){burst(0.3);coolB=now+900;}
-        }
-      }
-      prev=cur;
-    }catch(e){}
-    setTimeout(analyze,50);
-  }
-  document.getElementById('cam').addEventListener('click',function(){
-    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){st.textContent='Fotocamera non disponibile qui: usa il tocco.';return;}
-    navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480},audio:false}).then(function(s){
-      video.srcObject=s;video.style.display='block';video.play();running=true;analyze();
-      st.textContent='Mani attive: muovile davanti alla fotocamera. Un movimento ampio fa esplodere la sabbia.';
-      document.getElementById('cam').style.display='none';
-    }).catch(function(){st.textContent='Fotocamera non consentita qui: puoi usare il tocco.';});
+      var stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480},audio:false});
+      video.srcObject=stream;await video.play();
+      pvbox.style.aspectRatio=(video.videoWidth||4)+'/'+(video.videoHeight||3);pvbox.style.display='block';
+    }catch(e){st.textContent="Accesso alla fotocamera negato: puoi usare il dito o il mouse.";return;}
+    st.textContent="Caricamento tracking mani (qualche secondo)…";
+    try{
+      var V='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+      var M=await import(V+'/+esm');
+      var fs=await M.FilesetResolver.forVisionTasks(V+'/wasm');
+      var mk=function(dlg){return M.HandLandmarker.createFromOptions(fs,{
+        baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:dlg},
+        runningMode:'VIDEO',numHands:2});};
+      try{hl=await mk('GPU');}catch(e2){hl=await mk('CPU');}
+      st.textContent="Mani attive: muovi la mano. Pizzica pollice e indice per far esplodere la sabbia.";
+      btn.style.display='none';
+    }catch(e){st.textContent="Impossibile caricare il tracking delle mani (serve internet). Puoi usare il dito o il mouse.";}
   });
 
-  art();requestAnimationFrame(frame);
+  setSize();art();requestAnimationFrame(frame);
 })();
 </script>
 </body>
