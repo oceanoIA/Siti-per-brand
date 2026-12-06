@@ -28,7 +28,7 @@ button,label.b{background:rgba(255,255,255,.14);color:#f3efe8;border:1px solid r
 </div>
 <script>
 (function(){
-  var MA=18000,MS=9000,SW=140,SH=249,W,H,ASP,UN,N=MA,ang=0;
+  var MA=9000,MS=36000,SW=200,SH=356,W,H,ASP,UN,N=MA,ang=0;
   var cv=document.getElementById('c'),ctx=cv.getContext('2d'),img,d8,d32;
   var sc=document.createElement('canvas');sc.width=SW;sc.height=SH;
   var sctx=sc.getContext('2d',{willReadFrequently:true});
@@ -36,14 +36,14 @@ button,label.b{background:rgba(255,255,255,.14);color:#f3efe8;border:1px solid r
       x=new Float32Array(T),y=new Float32Array(T),z=new Float32Array(T),
       vx=new Float32Array(T),vy=new Float32Array(T),vz=new Float32Array(T),
       cr=new Float32Array(T),cg=new Float32Array(T),cb=new Float32Array(T),sz=new Uint8Array(T);
-  var hands=[],ptr={x:0,y:0,on:false},hl=null,lastVT=-1,pinched=[],st=document.getElementById('st');
+  var hands=[],ptr={x:0,y:0,on:false},hl=null,lastVT=-1,pinched=[],coolB=0,st=document.getElementById('st');
   var video=document.getElementById('v'),pvbox=document.getElementById('pvbox'),
       pv=document.getElementById('pv').getContext('2d');
   var CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
   var TIPS=[4,8,12,16,20];
 
   function setSize(){
-    var s=Math.min(1,1280/Math.max(innerWidth,innerHeight));
+    var s=Math.min(1,960/Math.max(innerWidth,innerHeight));
     W=Math.max(320,Math.round(innerWidth*s));H=Math.max(240,Math.round(innerHeight*s));
     cv.width=W;cv.height=H;img=ctx.createImageData(W,H);d8=img.data;d32=new Uint32Array(d8.buffer);
     ASP=W/H;UN=H/2;ambient();
@@ -53,35 +53,42 @@ button,label.b{background:rgba(255,255,255,.14);color:#f3efe8;border:1px solid r
     for(var i=0;i<MA;i++){
       hx[i]=x[i]=(Math.random()*2-1)*ASP*1.3;hy[i]=y[i]=(Math.random()*2-1)*1.05;hz[i]=z[i]=(Math.random()-0.5)*1.4;
       vx[i]=vy[i]=vz[i]=0;
-      var c=pal[(Math.random()*5)|0],b=0.2+Math.random()*0.5;
+      var c=pal[(Math.random()*5)|0],b=0.1+Math.random()*0.25;
       cr[i]=c[0]*b;cg[i]=c[1]*b;cb[i]=c[2]*b;
-      var r=Math.random();sz[i]=r<0.6?1:(r<0.9?2:3);
+      var r=Math.random();sz[i]=r<0.7?1:(r<0.95?2:3);
     }
   }
   function art(){
     sctx.globalCompositeOperation='source-over';sctx.fillStyle='#000';sctx.fillRect(0,0,SW,SH);
     sctx.globalCompositeOperation='lighter';
-    for(var k=0;k<18;k++){
-      var a=k*2.399,rr=Math.sqrt(k/18),cx=SW/2+Math.cos(a)*rr*SW*0.3,cy=SH/2+Math.sin(a)*rr*SH*0.34;
-      var rad=SW*(0.2+0.12*((k*7)%5)/5),hue=(345+k*3.5)%360;
-      var g=sctx.createRadialGradient(cx,cy,0,cx,cy,rad);
-      g.addColorStop(0,'hsla('+hue+',85%,62%,.9)');g.addColorStop(1,'hsla('+hue+',85%,50%,0)');
-      sctx.fillStyle=g;sctx.fillRect(0,0,SW,SH);
+    var cx=SW/2,cy=SH/2,R=SW*0.46,np=12;
+    for(var layer=0;layer<2;layer++){
+      for(var k=0;k<np;k++){
+        var a=k/np*Math.PI*2+layer*Math.PI/np,len=R*(layer?0.75:1),w=R*(layer?0.2:0.26),hue=layer?20:345;
+        sctx.save();sctx.translate(cx,cy);sctx.rotate(a);
+        var g=sctx.createLinearGradient(0,0,len,0);
+        g.addColorStop(0,'hsla('+hue+',90%,70%,.9)');g.addColorStop(1,'hsla('+(hue+25)+',90%,45%,.15)');
+        sctx.fillStyle=g;sctx.beginPath();sctx.ellipse(len*0.55,0,len*0.5,w,0,0,7);sctx.fill();
+        sctx.restore();
+      }
     }
-    build();
+    var c=sctx.createRadialGradient(cx,cy,0,cx,cy,R*0.3);
+    c.addColorStop(0,'rgba(255,245,220,1)');c.addColorStop(1,'rgba(255,180,120,0)');
+    sctx.fillStyle=c;sctx.fillRect(0,0,SW,SH);
+    build(false);
   }
-  function build(){
+  function build(scatter){
     var d=sctx.getImageData(0,0,SW,SH).data,idx=[];
     for(var i=0;i<SW*SH;i++){if((0.3*d[i*4]+0.59*d[i*4+1]+0.11*d[i*4+2])/255>0.1)idx.push(i);}
     var p=Math.min(1,MS/idx.length);N=MA;
     for(var k=0;k<idx.length&&N<T;k++){
       if(Math.random()>p)continue;
       var q=idx[k],px=q%SW,py=(q/SW)|0,l=(0.3*d[q*4]+0.59*d[q*4+1]+0.11*d[q*4+2])/255;
-      hx[N]=(px/SW-0.5)*1.7*SW/SH;hy[N]=(py/SH-0.5)*1.7;hz[N]=(l-0.5)*0.9+(Math.random()-0.5)*0.1;
+      hx[N]=(px/SW-0.5)*1.7*SW/SH;hy[N]=(py/SH-0.5)*1.7;hz[N]=(l-0.5)*0.6+(Math.random()-0.5)*0.1;
       x[N]=hx[N];y[N]=hy[N];z[N]=hz[N];vx[N]=vy[N]=vz[N]=0;
       cr[N]=d[q*4];cg[N]=d[q*4+1];cb[N]=d[q*4+2];sz[N]=Math.random()<0.7?1:2;N++;
     }
-    burst(0.5);
+    if(scatter)burst(0.5);
   }
   function burst(b){for(var i=0;i<N;i++){vx[i]+=(Math.random()-0.5)*b;vy[i]+=(Math.random()-0.5)*b;vz[i]+=(Math.random()-0.5)*b*1.5;}}
 
@@ -98,7 +105,7 @@ button,label.b{background:rgba(255,255,255,.14);color:#f3efe8;border:1px solid r
       });
       hands.push(P);
       var pin=dist(P[4],P[8])/(dist(P[0],P[9])+1e-6)<0.28;
-      if(pin&&!pinched[h])burst(0.3);
+      if(pin&&!pinched[h]&&now>coolB){burst(0.18);coolB=now+1200;}
       pinched[h]=pin;
     }
     drawPV();
@@ -125,24 +132,23 @@ button,label.b{background:rgba(255,255,255,.14);color:#f3efe8;border:1px solid r
     });
     var hand=hands.length>0;
     if(!hand&&ptr.on)pts.push({x:ptr.x,y:ptr.y,r2:0.09});
-    var tgt=hand?hands[0][9].x/ASP*0.9:(ptr.on?ptr.x/ASP*0.9:Math.sin(t*0.0004)*0.3);
-    ang+=(tgt-ang)*0.08;
+    var tgt=hand?hands[0][9].x/ASP*0.4:(ptr.on?ptr.x/ASP*0.4:Math.sin(t*0.0002)*0.12);
+    ang+=(tgt-ang)*0.03;
     var ca=Math.cos(ang),sa=Math.sin(ang),np=pts.length,base=np?0.45:1;
     d32.fill(0xFF000000);
     for(var i=0;i<N;i++){
-      if(i<MA){vx[i]+=(Math.random()-0.5)*0.0007;vy[i]+=(Math.random()-0.5)*0.0007;}
-      vx[i]=vx[i]*0.9+(hx[i]-x[i])*0.02;vy[i]=vy[i]*0.9+(hy[i]-y[i])*0.02;vz[i]=vz[i]*0.9+(hz[i]-z[i])*0.02;
-      var xr=x[i]*ca+z[i]*sa,zr=-x[i]*sa+z[i]*ca,m=base;
+      vx[i]=vx[i]*0.86+(hx[i]-x[i])*0.03;vy[i]=vy[i]*0.86+(hy[i]-y[i])*0.03;vz[i]=vz[i]*0.86+(hz[i]-z[i])*0.03;
+      var xr=x[i],zr=z[i],m=base;if(i>=MA){xr=x[i]*ca+z[i]*sa;zr=-x[i]*sa+z[i]*ca;}
       for(var p=0;p<np;p++){
         var P=pts[p],dx=xr-P.x,dy=y[i]-P.y,d2=dx*dx+dy*dy;
         if(d2<0.3){
           var w=1-d2/0.3;m+=w*w*0.9;
-          if(d2<P.r2){var dd=Math.sqrt(d2)+0.02,f=(P.r2-d2)*0.4/dd;vx[i]+=dx*f;vy[i]+=dy*f;vz[i]+=(Math.random()-0.5)*0.02;}
+          if(d2<P.r2){var dd=Math.sqrt(d2)+0.02,f=(P.r2-d2)*0.22/dd;vx[i]+=dx*f;vy[i]+=dy*f;vz[i]+=(Math.random()-0.5)*0.008;}
         }
       }
       if(m>2.5)m=2.5;
       x[i]+=vx[i];y[i]+=vy[i];z[i]+=vz[i];
-      var s=1/(1-zr*0.35),sx=(W/2+xr*s*UN)|0,sy=(H/2+y[i]*s*UN)|0,n=sz[i],k=m*s*(n===1?0.9:0.6);
+      var s=1/(1-zr*0.35),sx=(W/2+xr*s*UN)|0,sy=(H/2+y[i]*s*UN)|0,n=sz[i],k=m*s*(n===1?0.9:0.6)*(i<MA?1:1.25);
       if(sx<0||sy<0||sx>=W-n||sy>=H-n)continue;
       for(var b=0;b<n;b++)for(var a=0;a<n;a++){
         var j=((sy+b)*W+sx+a)*4;d8[j]+=cr[i]*k;d8[j+1]+=cg[i]*k;d8[j+2]+=cb[i]*k;
@@ -159,7 +165,7 @@ button,label.b{background:rgba(255,255,255,.14);color:#f3efe8;border:1px solid r
   function setPtr(e){ptr.x=(e.clientX/innerWidth-0.5)*2*ASP;ptr.y=(e.clientY/innerHeight-0.5)*2;ptr.on=true;}
   cv.addEventListener('pointerdown',setPtr);cv.addEventListener('pointermove',setPtr);
   cv.addEventListener('pointerup',function(){ptr.on=false;});cv.addEventListener('pointerleave',function(){ptr.on=false;});
-  document.getElementById('burst').addEventListener('click',function(){burst(0.25);});
+  document.getElementById('burst').addEventListener('click',function(){burst(0.15);});
   addEventListener('resize',setSize);
 
   document.getElementById('file').addEventListener('change',function(e){
@@ -168,7 +174,7 @@ button,label.b{background:rgba(255,255,255,.14);color:#f3efe8;border:1px solid r
     im.onload=function(){
       var r=Math.max(SW/im.width,SH/im.height),w=im.width*r,h=im.height*r;
       sctx.globalCompositeOperation='source-over';sctx.fillStyle='#000';sctx.fillRect(0,0,SW,SH);
-      sctx.drawImage(im,(SW-w)/2,(SH-h)/2,w,h);build();URL.revokeObjectURL(im.src);
+      sctx.drawImage(im,(SW-w)/2,(SH-h)/2,w,h);build(true);URL.revokeObjectURL(im.src);
     };
     im.src=URL.createObjectURL(f);
   });
